@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>森林生存 - 巨獸傳說</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+
+        /* --- 基礎設定 --- */
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #000;
+            color: #eee;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .game-wrapper {
+            width: 100%;
+            max-width: 480px;
+            position: relative;
+            background: #1a1a1a;
+            border-radius: 16px;
+            box-shadow: 0 0 40px rgba(0,0,0,1);
+            border: 2px solid #444;
+            overflow: hidden;
+            height: 95vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- 遊戲舞台 --- */
+        .stage {
+            height: 42%;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-bottom: 4px solid #333;
+            background: #000;
+        }
+
+        /* 背景圖片層 */
+        .bg-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-size: cover; background-position: center;
+            transition: opacity 0.5s, filter 0.5s;
+            opacity: 0.6;
+            z-index: 0;
+        }
+        
+        /* 迷霧層 */
+        .fog-layer {
+            position: absolute; top: 0; left: 0; width: 200%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+            animation: fogMove 15s infinite linear;
+            pointer-events: none; z-index: 1;
+        }
+        @keyframes fogMove { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+
+        /* 中心物件 */
+        .center-obj {
+            position: relative; z-index: 10; font-size: 7rem;
+            filter: drop-shadow(0 5px 15px rgba(0,0,0,0.8));
+            transition: transform 0.2s;
+            text-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+
+        /* 營火光暈 */
+        .fire-overlay {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 60%;
+            background: radial-gradient(circle at bottom, rgba(255,100,0,0.4), transparent 70%);
+            mix-blend-mode: screen; opacity: 0; transition: opacity 0.5s; z-index: 2;
+            pointer-events: none;
+        }
+
+        /* 動畫 */
+        .anim-idle { animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        
+        .anim-shake { animation: shake 0.4s both; }
+        @keyframes shake { 0%,100% {transform:translateX(0);} 25% {transform:translateX(-5px);} 75% {transform:translateX(5px);} }
+
+        /* 傷害特效 */
+        .damage-flash {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: red; opacity: 0; pointer-events: none; z-index: 20;
+        }
+        .anim-dmg { animation: flashRed 0.3s; }
+        @keyframes flashRed { 0%,100% {opacity:0;} 50% {opacity:0.3;} }
+
+        /* 通知氣泡 */
+        .notify-bubble {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.8); padding: 5px 15px; border-radius: 20px;
+            color: #ffd700; font-weight: bold; font-size: 0.9rem;
+            border: 1px solid #555; opacity: 0; transition: opacity 0.3s; z-index: 20;
+            white-space: nowrap; pointer-events: none;
+        }
+        .notify-bubble.show { opacity: 1; top: 20px; }
+
+        /* --- UI 面板 --- */
+        .ui-panel {
+            flex: 1; padding: 15px; background-color: #222;
+            display: flex; flex-direction: column; gap: 8px;
+            box-shadow: 0 -5px 20px rgba(0,0,0,0.5);
+            position: relative; z-index: 5;
+        }
+
+        .top-info {
+            display: flex; justify-content: space-between; align-items: center;
+            background: #111; padding: 6px 12px; border-radius: 8px; border: 1px solid #333;
+        }
+        .day-badge { background: #333; padding: 2px 8px; border-radius: 4px; color: #f39c12; font-weight: bold; }
+
+        .bars-container { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .stat-bar { display: flex; align-items: center; gap: 5px; font-size: 0.9rem; }
+        .progress-track { flex: 1; height: 8px; background: #444; border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; transition: width 0.3s; }
+
+        .equip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.85rem; }
+        .equip-slot { background: #333; padding: 5px 10px; border-radius: 6px; border: 1px solid #444; color: #aaa; display: flex; align-items: center; gap: 5px;}
+        .equip-slot.active { border-color: #888; color: #fff; }
+
+        .inv-container {
+            background: #1a1a1a; border: 1px solid #333; border-radius: 8px;
+            padding: 5px; flex: 1; display: flex; flex-direction: column; min-height: 80px;
+        }
+        .inv-tabs { display: flex; gap: 5px; margin-bottom: 5px; border-bottom: 1px solid #333; padding-bottom: 5px;}
+        .tab-btn { background: none; border: none; color: #666; font-size: 0.8rem; cursor: pointer; padding: 2px 8px; }
+        .tab-btn.active { color: #fff; background: #333; border-radius: 4px; }
+        
+        .inv-grid {
+            display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; 
+            overflow-y: auto; padding-right: 2px;
+        }
+        .inv-item {
+            aspect-ratio: 1; background: #2a2a2a; border-radius: 6px; border: 1px solid #333;
+            display: flex; justify-content: center; align-items: center; font-size: 1.4rem;
+            position: relative; cursor: pointer; transition: all 0.1s;
+        }
+        .inv-item:hover { background: #3a3a3a; border-color: #666; }
+        .inv-item:active { transform: scale(0.9); }
+        .inv-count { 
+            position: absolute; bottom: 0; right: 0; background: rgba(0,0,0,0.8); color: #fff;
+            font-size: 0.65rem; padding: 0 4px; border-radius: 4px 0 4px 0;
+        }
+        .inv-item.empty { opacity: 0.2; pointer-events: none; border-style: dashed; }
+
+        /* 按鈕區 */
+        .btn-area { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; }
+        button {
+            padding: 12px; border: none; border-radius: 8px; font-weight: bold;
+            cursor: pointer; color: #fff; font-size: 1rem; position: relative; overflow: hidden;
+            background: #444; box-shadow: 0 4px rgba(0,0,0,0.3); transition: transform 0.1s;
+        }
+        button:active { transform: translateY(2px); box-shadow: 0 1px rgba(0,0,0,0.3); }
+        button:disabled { opacity: 0.5; filter: grayscale(1); cursor: not-allowed; }
+
+        .btn-main { background: #2980b9; }
+        .btn-action { background: #27ae60; }
+        .btn-danger { background: #c0392b; grid-column: span 2; font-size: 1.1rem; }
+        .btn-special { background: linear-gradient(135deg, #f39c12, #d35400); grid-column: span 2; border: 1px solid #f1c40f;}
+        .btn-rest { background: #8e44ad; }
+
+        /* 浮動文字 */
+        .float-txt {
+            position: absolute; font-weight: bold; font-size: 1.5rem; color: #fff;
+            text-shadow: 0 2px 4px #000; pointer-events: none; z-index: 100;
+            animation: floatUp 1s forwards;
+        }
+        @keyframes floatUp { 0% { transform: translateY(0) scale(0.8); opacity:0;} 20% { opacity:1;} 100% { transform: translateY(-50px) scale(1); opacity:0;} }
+
+        .hidden { display: none !important; }
+
+        /* 結局 */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95); z-index: 200;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.5s;
+        }
+        .overlay.show { opacity: 1; pointer-events: auto; }
+    </style>
+</head>
+<body>
+
+<div class="game-wrapper">
+    
+    <!-- 舞台區 -->
+    <div class="stage" id="stage">
+        <!-- 背景圖 -->
+        <div id="bg-layer" class="bg-layer" style="background-image: url('https://image.pollinations.ai/prompt/dark%20forest%20night%20trees%20mystery?width=480&height=320&nologo=true');"></div>
+        
+        <div id="fire-overlay" class="fire-overlay"></div>
+        <div class="fog-layer"></div>
+        <div id="dmg-flash" class="damage-flash"></div>
+
+        <!-- 角色/物件 -->
+        <div id="center-obj" class="center-obj anim-idle">🌲</div>
+
+        <div id="notify" class="notify-bubble">歡迎來到森林...</div>
+    </div>
+
+    <!-- UI區 -->
+    <div class="ui-panel">
+        <div class="top-info">
+            <span style="display:flex; align-items:center; gap:5px;">🔥 等級: <span id="fire-lv" style="color:orange">0</span></span>
+            <span class="day-badge">Day <span id="day-val">1</span></span>
+        </div>
+
+        <div class="bars-container">
+            <div class="stat-bar">
+                <span❤️</span> 
+                <div class="progress-track"><div id="hp-bar" class="progress-fill" style="background:#ff5555; width:100%"></div></div> 
+                <span id="hp-txt">100</span>
+            </div>
+            <div class="stat-bar">
+                <span>🧠</span> 
+                <div class="progress-track"><div id="san-bar" class="progress-fill" style="background:#3498db; width:100%"></div></div> 
+                <span id="san-txt">100</span>
+            </div>
+        </div>
+
+        <div class="equip-grid">
+            <div class="equip-slot" id="wpn-slot">⚔️ <span id="wpn-name">空手</span></div>
+            <div class="equip-slot" id="arm-slot">🛡️ <span id="arm-name">無</span></div>
+        </div>
+
+        <!-- 背包 -->
+        <div class="inv-container">
+            <div class="inv-tabs">
+                <button class="tab-btn active" onclick="game.switchTab('food', this)">食物</button>
+                <button class="tab-btn" onclick="game.switchTab('item', this)">物資</button>
+                <span style="margin-left:auto; font-size:0.8rem; color:#2ecc71;">🌳 <span id="wood-val">0</span></span>
+            </div>
+            <div id="inv-grid" class="inv-grid"></div>
+        </div>
+
+        <!-- 按鈕群組: 一般 -->
+        <div id="panel-normal" class="btn-area">
+            <button class="btn-main" onclick="game.explore()">🔍 探索</button>
+            <button class="btn-action" id="btn-fish" onclick="game.fish()">🎣 釣魚</button>
+            <button class="btn-special" onclick="game.openFireMenu()">🔥 營火管理</button>
+            <button class="btn-rest" onclick="game.nextDay()">💤 過夜</button>
+        </div>
+
+        <!-- 按鈕群組: 營火 -->
+        <div id="panel-fire" class="btn-area hidden">
+            <button onclick="game.addFuel('coal')" style="background:#555">加煤炭 (低)</button>
+            <button onclick="game.addFuel('fuel')" style="background:#777">加燃料 (中)</button>
+            <button onclick="game.addFuel('oil')" style="background:#d35400; grid-column:span 2">加油桶 (高)</button>
+            <button onclick="game.closeFireMenu()" style="grid-column:span 2">返回</button>
+        </div>
+
+        <!-- 按鈕群組: 戰鬥 -->
+        <div id="panel-combat" class="btn-area hidden">
+            <div style="grid-column:span 2; text-align:center; color:#ff5555; font-weight:bold;">
+                VS <span id="enemy-name">怪物</span> (HP: <span id="enemy-hp"></span>)
+            </div>
+            <button class="btn-danger" onclick="game.attack()">⚔️ 攻擊</button>
+            <button style="background:#7f8c8d; grid-column:span 2" onclick="game.flee()">🏃 逃跑</button>
+        </div>
+
+        <!-- 按鈕群組: 寶箱 -->
+        <div id="panel-chest" class="btn-area hidden">
+            <button class="btn-special" onclick="game.openChest()">🖐️ 開啟寶箱</button>
+            <button style="background:#7f8c8d" onclick="game.leaveChest()">🚪 離開</button>
+        </div>
+
+    </div>
+
+    <!-- 結局 -->
+    <div id="overlay" class="overlay">
+        <h1 style="color:red; font-size:3rem; margin-bottom:10px">死亡</h1>
+        <p id="end-reason" style="color:#ccc; font-size:1.2rem; margin-bottom:20px">...</p>
+        <button onclick="location.reload()" style="background:#fff; color:#000; padding:10px 40px;">重來</button>
+    </div>
+
+</div>
+
+<script>
+    // --- 數據庫 ---
+    const DB = {
+        food: {
+            berry: { icon: '🍒', name: '漿果', val: 5, san: 0 },
+            carrot: { icon: '🥕', name: '胡蘿蔔', val: 8, san: 2 },
+            fish: { icon: '🐟', name: '魚', val: 15, san: 5 },
+            chicken: { icon: '🍗', name: '雞腿', val: 20, san: 5 },
+            ribs: { icon: '🍖', name: '肋排', val: 35, san: 10 },
+            steak: { icon: '🥩', name: '牛排', val: 60, san: 25 }
+        },
+        item: {
+            // 武器
+            fists: { name: "空手", type: "wpn", min: 3, max: 5, crit: 0.05 },
+            spear: { name: "矛", type: "wpn", min: 12, max: 18, crit: 0.1 },
+            excellent_axe: { name: "優秀斧頭", type: "wpn", min: 15, max: 20, crit: 0.15 },
+            revolver: { name: "左輪", type: "wpn", min: 25, max: 30, crit: 0.2 },
+            rifle: { name: "步槍", type: "wpn", min: 35, max: 45, crit: 0.25 },
+            strong_axe: { name: "堅強斧頭", type: "wpn", min: 30, max: 40, crit: 0.2 },
+            morning_star: { name: "早晨之星", type: "wpn", min: 40, max: 55, crit: 0.3 },
+            chainsaw: { name: "鏈鋸", type: "wpn", min: 50, max: 60, crit: 0.15 },
+            kunai: { name: "苦無", type: "wpn", min: 45, max: 65, crit: 0.5 },
+            shotgun: { name: "霰彈槍", type: "wpn", min: 65, max: 85, crit: 0.2 },
+            laser: { name: "激光炮", type: "wpn", min: 120, max: 150, crit: 0.1 },
+            
+            // 護甲
+            iron_armor: { name: "鐵甲", type: "arm", def: 0.3 },
+            red_armor: { name: "紅甲", type: "arm", def: 0.6 },
+
+            // 燃料與工具
+            coal: { name: "煤炭", type: "fuel", power: 1 },
+            fuel: { name: "燃料罐", type: "fuel", power: 2 },
+            oil: { name: "油桶", type: "fuel", power: 3 },
+            fishing_rod: { name: "釣竿", type: "tool", icon: '🎣' },
+            blueprint: { name: "防禦藍圖", type: "tool", icon: '📜' },
+            
+            // 雜物
+            good_bag: { name: "好袋子", type: "misc", icon: '🎒' },
+            giant_bag: { name: "巨大袋子", type: "misc", icon: '👜' }
+        },
+        // 敵人列表
+        enemies: [
+            { id: 'rabbit', name: "兔子", icon: "🐇", hp: 10, maxHp: 10, dmg: 2, loot: 'berry' },
+            { id: 'frog', name: "青蛙", icon: "🐸", hp: 15, maxHp: 15, dmg: 3, loot: 'fish' },
+            { id: 'fox', name: "北極狐", icon: "🦊", hp: 30, maxHp: 30, dmg: 8, loot: 'chicken' },
+            { id: 'scorpion', name: "蠍子", icon: "🦂", hp: 40, maxHp: 40, dmg: 12, loot: 'fuel' },
+            { id: 'wolf', name: "狼", icon: "🐺", hp: 60, maxHp: 60, dmg: 15, loot: 'ribs' },
+            { id: 'alpha_wolf', name: "阿法爾狼", icon: "🐕", hp: 100, maxHp: 100, dmg: 25, loot: 'ribs' },
+            { id: 'bear', name: "熊", icon: "🐻", hp: 180, maxHp: 180, dmg: 35, loot: 'steak' },
+            // 傳說巨獸
+            { id: 'mammoth', name: "猛獁象", icon: "🦣", hp: 280, maxHp: 280, dmg: 45, loot: 'steak', isRare: true },
+            // BOSS
+            { id: 'cultist', name: "邪教祭司", icon: "👹", hp: 300, maxHp: 300, dmg: 40, loot: 'good_bag', isBoss: true }
+        ]
+    };
+
+    const LOOT_TABLES = {
+        wood: ['excellent_axe', 'good_bag', 'revolver', 'fishing_rod', 'spear'],
+        stoneCommon: ['revolver', 'fishing_rod', 'fuel', 'spear', 'good_bag', 'excellent_axe'],
+        stoneMid: ['good_bag', 'fishing_rod', 'excellent_axe', 'revolver', 'spear', 'fuel', 'rifle'],
+        goldRim: ['strong_axe', 'giant_bag', 'blueprint', 'rifle', 'morning_star'],
+        goldSuper: ['iron_armor', 'morning_star', 'strong_axe', 'giant_bag', 'blueprint', 'oil'],
+        redSuper: ['kunai', 'chainsaw', 'red_armor', 'laser', 'shotgun', 'oil']
+    };
+
+    const SCENES = {
+        forest: "dark forest trees mystery fog",
+        river: "forest river stream nature water",
+        cabin: "abandoned wooden cabin forest dark",
+        combat: "scary monster dark forest attack red eyes",
+        fire: "bonfire night camping dark forest fire",
+        cult: "cult ritual dark magic red symbols forest",
+        mammoth: "huge mammoth prehistoric beast snow forest"
+    };
+
+    class Game {
+        constructor() {
+            this.hp = 100; this.maxHp = 100; this.san = 100; 
+            this.wood = 0; this.day = 1;
+            this.fireLevel = 0; this.fireDiff = 0;
+            
+            this.inv = { food: {}, item: {} };
+            this.weapon = 'fists'; this.armor = null;
+            
+            this.inCombat = false; this.enemy = null; this.chest = null;
+            this.activeTab = 'food';
+
+            // Init Inventory
+            for(let k in DB.food) this.inv.food[k] = 0;
+            for(let k in DB.item) {
+                if(DB.item[k].type !== 'wpn' && DB.item[k].type !== 'arm') this.inv.item[k] = 0;
+            }
+
+            this.bgEl = document.getElementById('bg-layer');
+            this.objEl = document.getElementById('center-obj');
+            
+            this.renderInv();
+            this.updateUI();
+            this.startTicker();
+            this.changeScene('forest', '🌲');
+            this.notify("生存開始...");
+        }
+
+        changeScene(type, icon) {
+            const url = `https://image.pollinations.ai/prompt/${SCENES[type]}?width=480&height=320&nologo=true&seed=${Math.random()}`;
+            const img = new Image();
+            img.src = url;
+            img.onload = () => {
+                this.bgEl.style.opacity = 0;
+                setTimeout(() => {
+                    this.bgEl.style.backgroundImage = `url('${url}')`;
+                    this.bgEl.style.opacity = this.fireLevel > 0 ? 0.8 : 0.6;
+                }, 400);
+            };
+            this.objEl.textContent = icon;
+            this.objEl.className = 'center-obj anim-idle';
+        }
+
+        notify(msg) {
+            const el = document.getElementById('notify');
+            el.textContent = msg;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 2000);
+        }
+
+        floatText(txt, color='white') {
+            const el = document.createElement('div');
+            el.className = 'float-txt';
+            el.textContent = txt;
+            el.style.color = color;
+            el.style.left = (40 + Math.random()*20) + '%';
+            el.style.top = (40 + Math.random()*20) + '%';
+            document.getElementById('stage').appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        updateUI() {
+            document.getElementById('hp-txt').textContent = Math.ceil(this.hp);
+            document.getElementById('hp-bar').style.width = Math.max(0, (this.hp/this.maxHp*100)) + '%';
+            document.getElementById('san-txt').textContent = Math.ceil(this.san);
+            document.getElementById('san-bar').style.width = Math.max(0, this.san) + '%';
+            document.getElementById('wood-val').textContent = this.wood;
+            document.getElementById('day-val').textContent = this.day;
+            document.getElementById('fire-lv').textContent = this.fireLevel;
+
+            document.getElementById('wpn-name').textContent = DB.item[this.weapon].name;
+            document.getElementById('wpn-name').style.color = this.weapon !== 'fists' ? '#f1c40f' : '#aaa';
+            
+            if(this.armor) {
+                document.getElementById('arm-name').textContent = DB.item[this.armor].name;
+                document.getElementById('arm-slot').classList.add('active');
+            }
+
+            document.getElementById('btn-fish').disabled = (this.inv.item.fishing_rod <= 0);
+
+            const fireOverlay = document.getElementById('fire-overlay');
+            fireOverlay.style.opacity = this.fireLevel * 0.15;
+            
+            const panels = ['panel-normal', 'panel-fire', 'panel-combat', 'panel-chest'];
+            panels.forEach(p => document.getElementById(p).classList.add('hidden'));
+
+            if (this.inCombat) document.getElementById('panel-combat').classList.remove('hidden');
+            else if (this.chest) document.getElementById('panel-chest').classList.remove('hidden');
+            else if (this.viewingFire) document.getElementById('panel-fire').classList.remove('hidden');
+            else document.getElementById('panel-normal').classList.remove('hidden');
+        }
+
+        renderInv() {
+            const grid = document.getElementById('inv-grid');
+            grid.innerHTML = '';
+            const db = this.activeTab === 'food' ? DB.food : DB.item;
+            const inv = this.activeTab === 'food' ? this.inv.food : this.inv.item;
+
+            for(let k in db) {
+                if(inv[k] !== undefined) {
+                    const item = db[k];
+                    const div = document.createElement('div');
+                    div.className = `inv-item ${inv[k]>0?'':'empty'}`;
+                    div.innerHTML = `<div>${item.icon || '📦'}</div>`;
+                    if(inv[k]>0) div.innerHTML += `<div class="inv-count">${inv[k]}</div>`;
+                    
+                    div.onclick = () => this.useItem(k, this.activeTab);
+                    grid.appendChild(div);
+                }
+            }
+        }
+
+        switchTab(tab, btn) {
+            this.activeTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            this.renderInv();
+        }
+
+        startTicker() {
+            setInterval(() => {
+                if(!this.inCombat && !this.chest && this.hp > 0) {
+                    this.hp = Math.max(0, this.hp - 1);
+                    if(this.hp <= 0) this.gameOver("飢餓致死...");
+                    this.updateUI();
+                }
+            }, 3000);
+        }
+
+        explore() {
+            const r = Math.random();
+            const houseChance = 0.15;
+            const combatChance = 0.35;
+            
+            if(Math.random()<0.3) this.changeScene('forest', ['🌲','🌳','🌿'][Math.floor(Math.random()*3)]);
+
+            if (r < houseChance) {
+                this.findHouse();
+            } else if (r < houseChance + combatChance) {
+                this.startCombat();
+            } else {
+                const w = Math.floor(Math.random()*5)+2;
+                this.wood += w;
+                this.floatText(`+${w}木`, '#2ecc71');
+                
+                if(Math.random()<0.4) {
+                    const keys = Object.keys(DB.food).slice(0,3);
+                    const k = keys[Math.floor(Math.random()*keys.length)];
+                    this.inv.food[k]++;
+                    this.floatText(DB.food[k].icon, 'orange');
+                    this.renderInv();
+                }
+                
+                if(Math.random()<0.1) {
+                    this.changeScene('river', '🌊');
+                    this.notify("發現了一條河流");
+                }
+                this.san--;
+                this.updateUI();
+            }
+        }
+
+        fish() {
+            this.notify("釣魚中...");
+            setTimeout(() => {
+                if(Math.random() < 0.4) {
+                    this.inv.food.fish++;
+                    this.floatText("+1 魚", '#3498db');
+                    this.renderInv();
+                } else if (Math.random() < 0.1) {
+                    this.findHouse();
+                    return;
+                } else {
+                    this.notify("沒釣到...");
+                }
+                this.san--;
+                this.updateUI();
+            }, 1000);
+        }
+
+        openFireMenu() { this.viewingFire = true; this.updateUI(); }
+        closeFireMenu() { this.viewingFire = false; this.updateUI(); }
+        
+        addFuel(type) {
+            if(this.inv.item[type] > 0) {
+                this.inv.item[type]--;
+                const power = DB.item[type].power;
+                const chance = Math.max(0.2, 1.0 - (this.fireDiff * 0.15));
+                if(Math.random() < chance) {
+                    this.fireLevel = Math.min(6, this.fireLevel + power);
+                    this.floatText("🔥 火勢變強!", 'orange');
+                    this.changeScene('fire', '🔥');
+                    this.fireDiff++;
+                } else {
+                    this.notify("點火失敗...", 'gray');
+                    this.fireDiff++;
+                }
+                this.san += 5;
+                this.renderInv();
+                this.updateUI();
+                this.closeFireMenu();
+            } else {
+                this.notify("沒有燃料!");
+            }
+        }
+
+        nextDay() {
+            this.day++;
+            this.hp -= 10;
+            
+            if(this.fireLevel > 0) {
+                this.san += 15;
+                this.fireLevel = Math.max(0, this.fireLevel - 2);
+            } else {
+                this.san -= 15;
+                this.notify("昨晚太冷了...", '#3498db');
+            }
+
+            if(this.day % 4 === 0) {
+                this.cultAttack();
+            } else {
+                this.notify(`Day ${this.day}`);
+                this.changeScene('forest', '☀️');
+            }
+            this.updateUI();
+            if(this.hp<=0) this.gameOver("在睡夢中死去...");
+        }
+
+        cultAttack() {
+            this.changeScene('cult', '👹');
+            this.notify("邪教徒進攻！", 'red');
+            
+            setTimeout(() => {
+                // 1. 優先使用防禦藍圖
+                if(this.inv.item.blueprint > 0) {
+                    this.inv.item.blueprint--;
+                    this.floatText("防禦成功!", '#2ecc71');
+                    this.notify("藍圖啟動機關擊退敵人!");
+                    this.renderInv();
+                    this.updateUI();
+                    setTimeout(() => this.changeScene('forest', '🌲'), 2000);
+                } else {
+                    // 2. 沒有藍圖，強制戰鬥
+                    this.notify("沒有防禦工事... 準備戰鬥！", 'red');
+                    setTimeout(() => {
+                        const boss = DB.enemies.find(e => e.id === 'cultist');
+                        this.startCombat(boss);
+                    }, 1000);
+                }
+            }, 1500);
+        }
+
+        startCombat(forcedEnemy = null) {
+            this.inCombat = true;
+            if(forcedEnemy) {
+                this.enemy = { ...forcedEnemy };
+            } else {
+                // Random spawn logic with weights
+                let r = Math.random();
+                let idx = 0;
+                
+                // 0-0.25: Rabbit
+                if (r < 0.25) idx = 0;
+                // 0.25-0.45: Frog
+                else if (r < 0.45) idx = 1;
+                // 0.45-0.60: Fox
+                else if (r < 0.60) idx = 2;
+                // 0.60-0.70: Scorpion
+                else if (r < 0.70) idx = 3;
+                // 0.70-0.80: Wolf
+                else if (r < 0.80) idx = 4;
+                // 0.80-0.90: Alpha Wolf
+                else if (r < 0.90) idx = 5;
+                // 0.90-0.97: Bear
+                else if (r < 0.97) idx = 6;
+                // 0.97-1.00: Mammoth (Rare!)
+                else idx = 7; 
+
+                this.enemy = { ...DB.enemies[idx] };
+            }
+            
+            let sceneType = 'combat';
+            if(this.enemy.id === 'mammoth') sceneType = 'mammoth';
+            else if(this.enemy.isBoss) sceneType = 'cult';
+
+            this.changeScene(sceneType, this.enemy.icon);
+            this.updateUI();
+            
+            document.getElementById('enemy-name').textContent = this.enemy.name;
+            document.getElementById('enemy-hp').textContent = `${this.enemy.hp}/${this.enemy.maxHp}`;
+        }
+
+        attack() {
+            const w = DB.item[this.weapon];
+            let dmg = w.min + Math.floor(Math.random()*(w.max-w.min));
+            if(Math.random()<w.crit) dmg *= 2;
+            
+            this.enemy.hp -= dmg;
+            this.objEl.classList.remove('anim-idle');
+            this.objEl.classList.add('anim-shake');
+            this.floatText(dmg, 'yellow');
+            
+            setTimeout(()=>{
+                this.objEl.classList.remove('anim-shake');
+                this.objEl.classList.add('anim-idle');
+                
+                document.getElementById('enemy-hp').textContent = `${Math.max(0, this.enemy.hp)}/${this.enemy.maxHp}`;
+
+                if(this.enemy.hp<=0) {
+                    this.inCombat = false;
+                    this.notify("勝利!", 'gold');
+                    if(this.enemy.loot && DB.item[this.enemy.loot]) {
+                         this.inv.item[this.enemy.loot]++; 
+                         this.floatText("獲得戰利品", 'gold');
+                    } else if (this.enemy.loot && DB.food[this.enemy.loot]) {
+                         this.inv.food[this.enemy.loot]++;
+                         this.floatText("+肉", 'orange');
+                         if(this.enemy.id === 'mammoth') {
+                             // 猛獁象額外獎勵
+                             if(Math.random() < 0.5) {
+                                 this.inv.item.giant_bag++;
+                                 this.floatText("巨大袋子!", 'gold');
+                             }
+                         }
+                    }
+                    this.changeScene('forest', '🌲');
+                    this.renderInv();
+                } else {
+                    let eDmg = this.enemy.dmg;
+                    if(this.armor) eDmg *= (1 - DB.item[this.armor].def);
+                    eDmg = Math.floor(eDmg);
+                    
+                    this.hp -= eDmg;
+                    this.floatText(`-${eDmg}`, 'red');
+                    
+                    const flash = document.getElementById('dmg-flash');
+                    flash.classList.remove('anim-dmg');
+                    void flash.offsetWidth;
+                    flash.classList.add('anim-dmg');
+
+                    if(this.hp<=0) this.gameOver(`被${this.enemy.name}殺死`);
+                }
+                this.updateUI();
+            }, 400);
+        }
+
+        flee() {
+            if(this.enemy.isBoss) {
+                this.notify("BOSS戰無法逃跑！", 'red');
+                return;
+            }
+            this.inCombat = false; this.hp-=10; this.san-=10;
+            this.changeScene('forest', '🌲'); this.updateUI();
+        }
+
+        findHouse() {
+            this.chest = { tier: Math.floor(Math.random()*6)+1 };
+            this.changeScene('cabin', '🎁');
+            this.updateUI();
+        }
+
+        openChest() {
+            const tier = this.chest.tier;
+            let poolName = Object.keys(LOOT_TABLES)[tier-1] || 'wood';
+            const items = LOOT_TABLES[poolName];
+            const pick = items[Math.floor(Math.random()*items.length)];
+            
+            const itemData = DB.item[pick];
+            if(itemData.type === 'wpn') {
+                if(itemData.max > DB.item[this.weapon].max) this.weapon = pick;
+            } else if (itemData.type === 'arm') {
+                this.armor = pick;
+            } else {
+                this.inv.item[pick]++;
+            }
+            
+            this.floatText(itemData.name, 'gold');
+            this.notify(`獲得 ${itemData.name}`);
+            this.leaveChest();
+            this.renderInv();
+        }
+
+        leaveChest() { this.chest = null; this.changeScene('forest', '🌲'); this.updateUI(); }
+
+        useItem(k, tab) {
+            if(tab === 'food' && this.inv.food[k]>0) {
+                this.inv.food[k]--;
+                const f = DB.food[k];
+                this.hp = Math.min(100, this.hp+f.val);
+                this.san = Math.min(100, this.san+f.san);
+                this.floatText(`+${f.val}HP`, '#2ecc71');
+                this.renderInv(); this.updateUI();
+            }
+        }
+
+        gameOver(r) {
+            document.getElementById('end-reason').textContent = r;
+            document.getElementById('overlay').classList.add('show');
+        }
+    }
+
+    const game = new Game();
+</script>
+</body>
+</html>
